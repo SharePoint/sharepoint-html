@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<!--
+  livedata-dashboard.html — renders LIVE SharePoint file data in the OneUp viewer.
+
+  Runtime fetch is blocked by CSP, so data is NOT fetched by this page. Instead you
+  declare the SharePoint items in a `ka-livedata-manifest` <script> tag; the host
+  prefetches each one server-side (with the viewer's credentials) and injects the
+  results into `window.__LD_RESULTS__`, keyed by `spItemUrl`, BEFORE your script runs.
+
+  Caps: 32 items/page, 50 MB/item, formats: text | csv | xlsx-sheets.
+
+  Steps to use:
+   1. Put your item's spItemUrl in the manifest below (Graph/Vroom driveItem URL of the
+      csv/text/xlsx file). REPLACE the placeholder.
+   2. Adapt renderFromResult() to your data's shape — the exact per-item result shape is
+      defined by the viewer; see /_html/llms.txt for the current schema. This example
+      treats a CSV result as raw text.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title><!-- REPLACE: title -->Live SharePoint Data</title>
+
+  <!-- REPLACE: the spItemUrl(s) of the SharePoint file(s) to render (max 32). -->
+  <script type="application/json" class="ka-livedata-manifest">
+  [
+    { "spItemUrl": "https://contoso.sharepoint.com/sites/Sales/_api/v2.0/drives/{driveId}/items/{itemId}" }
+  ]
+  </script>
+
+  <style>
+    :root{--bg:#f7f8fb;--card:#fff;--ink:#1b2333;--mut:#5b6b86;--line:#e6eaf2;--accent:#2f6bff}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,Segoe UI,Roboto,system-ui,sans-serif}
+    .wrap{max-width:1000px;margin:0 auto;padding:32px 20px 56px}
+    header{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:20px}
+    h1{font-size:24px;margin:0;letter-spacing:-.3px}
+    button{font:inherit;font-weight:600;color:#fff;background:var(--accent);border:0;border-radius:8px;padding:8px 14px;cursor:pointer}
+    .note{background:#fff;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:0 8px 8px 0;padding:12px 14px;color:var(--mut);margin-bottom:18px}
+    table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden;font-size:14px}
+    th,td{padding:10px 13px;text-align:left;border-bottom:1px solid var(--line)}
+    th{background:#fbfcfe;color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.4px}
+    tr:last-child td{border-bottom:0}
+    .empty{color:var(--mut);padding:20px 0}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1><!-- REPLACE: heading -->Sales — Live from SharePoint</h1>
+      <button id="refresh" type="button">Refresh</button>
+    </header>
+    <div id="root"><div class="empty">Loading live data…</div></div>
+  </div>
+
+  <script>
+    (function () {
+      // The item URL(s) declared in the manifest above. Keep in sync with the manifest.
+      var SP_ITEM_URL = 'https://contoso.sharepoint.com/sites/Sales/_api/v2.0/drives/{driveId}/items/{itemId}';
+
+      function getResult(url) {
+        var all = window.__LD_RESULTS__ || {};
+        return all[url];
+      }
+
+      // Adapt to your data's shape. This handles a CSV result delivered as raw text
+      // (a string, or an object with a text/content field).
+      function toText(result) {
+        if (result == null) return null;
+        if (typeof result === 'string') return result;
+        return result.content || result.text || result.value || null;
+      }
+
+      function parseCsv(text) {
+        return text.trim().split(/\r?\n/).map(function (line) {
+          return line.split(',').map(function (c) { return c.trim(); });
+        });
+      }
+
+      function renderTable(rows) {
+        if (!rows.length) return '<div class="empty">No rows.</div>';
+        var head = rows[0], body = rows.slice(1);
+        var html = '<table><thead><tr>';
+        head.forEach(function (h) { html += '<th>' + esc(h) + '</th>'; });
+        html += '</tr></thead><tbody>';
+        body.forEach(function (r) {
+          html += '<tr>';
+          r.forEach(function (c) { html += '<td>' + esc(c) + '</td>'; });
+          html += '</tr>';
+        });
+        return html + '</tbody></table>';
+      }
+
+      function esc(s) {
+        return String(s).replace(/[&<>"]/g, function (ch) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch];
+        });
+      }
+
+      function render() {
+        var root = document.getElementById('root');
+        var text = toText(getResult(SP_ITEM_URL));
+        if (text == null) {
+          root.innerHTML = '<div class="note">No live data yet. This page shows live content only ' +
+            'inside SharePoint\u2019s OneUp viewer, where the host injects <code>window.__LD_RESULTS__</code>. ' +
+            'Confirm the <code>spItemUrl</code> in the manifest points to a csv/text/xlsx item you can read.</div>';
+          return;
+        }
+        root.innerHTML = renderTable(parseCsv(text));
+      }
+
+      // Ask the host to re-prefetch (debounced to ~5s by the viewer).
+      document.getElementById('refresh').addEventListener('click', function () {
+        try { parent.postMessage({ type: 'ka-html-viewer-refresh' }, '*'); } catch (e) {}
+      });
+
+      // Results are injected before load; also re-render if the host posts an update.
+      window.addEventListener('message', function (e) {
+        if (e && e.data && e.data.type === 'ka-html-viewer-livedata-updated') render();
+      });
+
+      render();
+    })();
+  </script>
+</body>
+</html>

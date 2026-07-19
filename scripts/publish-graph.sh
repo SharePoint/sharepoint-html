@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# publish-graph.sh — publish an HTML file to the user's OneDrive via Microsoft Graph.
+#
+# Usage:
+#   export GRAPH_TOKEN="<delegated access token with Files.ReadWrite>"
+#   ./publish-graph.sh <file.html> ["Documents/Agent HTML/<name>.html"]
+#
+# The 2nd arg is the destination path in the user's drive (default: Documents/Agent HTML/<file>).
+# On success it prints the returned webUrl. Files must be <= 4 MB (use an upload session
+# otherwise — see references/api.md). ALWAYS confirm the destination with the user first.
+
+set -euo pipefail
+
+FILE="${1:?usage: publish-graph.sh <file.html> [dest-path]}"
+[ -f "$FILE" ] || { echo "no such file: $FILE" >&2; exit 1; }
+: "${GRAPH_TOKEN:?set GRAPH_TOKEN to a delegated Graph token with Files.ReadWrite}"
+
+BASENAME="$(basename "$FILE")"
+DEST="${2:-Documents/Agent HTML/$BASENAME}"
+
+# URL-encode the destination path segments (spaces -> %20, etc.), preserving slashes.
+ENCODED_DEST="$(printf '%s' "$DEST" | sed 's/ /%20/g')"
+
+echo "Publishing '$FILE' -> OneDrive:/$DEST" >&2
+read -r -p "Proceed? This writes to the signed-in user's drive [y/N] " ans
+[ "$ans" = "y" ] || [ "$ans" = "Y" ] || { echo "aborted." >&2; exit 1; }
+
+RESP="$(curl -sS -X PUT \
+  "https://graph.microsoft.com/v1.0/me/drive/root:/${ENCODED_DEST}:/content" \
+  -H "Authorization: Bearer ${GRAPH_TOKEN}" \
+  -H "Content-Type: text/html" \
+  --data-binary "@${FILE}")"
+
+# Print the webUrl if jq is available; otherwise dump the response.
+if command -v jq >/dev/null 2>&1; then
+  URL="$(printf '%s' "$RESP" | jq -r '.webUrl // empty')"
+  if [ -n "$URL" ]; then
+    echo "Published. Opens in the OneUp viewer at:"
+    echo "  $URL"
+  else
+    echo "Unexpected response:" >&2
+    printf '%s\n' "$RESP" >&2
+    exit 1
+  fi
+else
+  printf '%s\n' "$RESP"
+fi
