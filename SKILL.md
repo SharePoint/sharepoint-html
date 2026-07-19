@@ -174,7 +174,7 @@ About to publish to SharePoint/OneDrive:
   Location:  OneDrive  ›  Documents/Agent HTML/
   File:      sales-dashboard.html
   Action:    Create new file            (or: Overwrite existing file — REPLACES its contents)
-  Renders at: <webUrl returned after upload>
+  Renders at: <webUrl>?web=1   (?web=1 opens the OneUp viewer; the bare webUrl downloads)
 Proceed?
 ```
 
@@ -185,15 +185,16 @@ Only continue on an explicit yes. For overwrite, make the destructive nature exp
 Simple upload (files ≤ 4 MB — plenty for inlined HTML). New file by path:
 
 ```
-PUT https://graph.microsoft.com/v1.0/me/drive/root:/Documents/Agent HTML/<name>.html:/content
+PUT https://graph.microsoft.com/v1.0/me/drive/root:/Agent HTML/<name>.html:/content
 Authorization: Bearer <token>
 Content-Type: text/html
 
 <!DOCTYPE html> … your document …
 ```
 
-Response `201 Created` (new) / `200 OK` (replace) → a **driveItem**. Read **`webUrl`** and
-give it to the user — opening it renders the file in the OneUp viewer:
+Response `201 Created` (new) / `200 OK` (replace) → a **driveItem**. Read **`webUrl`**, then
+give the user `<webUrl>?web=1` — the `?web=1` opens it in the OneUp viewer; the bare `webUrl`
+downloads the .html file:
 
 ```json
 {
@@ -210,10 +211,11 @@ For files > 4 MB use an **upload session** (`createUploadSession`) — see
 
 ### Publish via SharePoint Vroom (alternative)
 
-Same shape, SharePoint base URL, SharePoint-audience token:
+Same shape, SharePoint base URL, SharePoint-audience token. **Required** for sovereign / dogfood
+hosts (e.g. `*.sharepoint-df.com`) that `graph.microsoft.com` does not serve:
 
 ```
-PUT https://{tenant}-my.sharepoint.com/_api/v2.0/me/drive/root:/Documents/Agent HTML/<name>.html:/content
+PUT https://{tenant}-my.sharepoint.com/_api/v2.0/me/drive/root:/Agent HTML/<name>.html:/content
 Authorization: Bearer <sharepoint-token>
 Content-Type: text/html
 
@@ -226,8 +228,9 @@ Returns the same driveItem (read `webUrl`). Full details, including site-drive p
 
 ## Step 4 — Open it
 
-Give the user the `webUrl` from the response. Opening it renders the HTML in the OneUp
-viewer. `webUrl` is **stable across updates**, so links keep working after you modify.
+Give the user `<webUrl>?web=1` (the `webUrl` from the response with `?web=1` appended). The
+`?web=1` renders the HTML in the OneUp viewer; the bare `webUrl` downloads the .html file.
+`webUrl` is **stable across updates**, so links keep working after you modify.
 
 ---
 
@@ -243,7 +246,7 @@ Content-Type: text/html
 <!DOCTYPE html> … updated document …
 ```
 
-or by path: `PUT /me/drive/root:/Documents/Agent HTML/<name>.html:/content`.
+or by path: `PUT /me/drive/root:/Agent HTML/<name>.html:/content`.
 
 **Overwrite replaces the file's contents — confirm with the user first** (show the target
 + that it replaces the existing file). The `webUrl` stays the same. Vroom is identical with

@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # publish-graph.sh — publish an HTML file to the user's OneDrive via Microsoft Graph.
+# NOTE: Graph (graph.microsoft.com) targets production SPO. For sovereign / dogfood hosts
+# (e.g. *.sharepoint-df.com) use the Vroom _api/v2.0 endpoint with a SharePoint-audience token.
 #
 # Usage:
 #   export GRAPH_TOKEN="<delegated access token with Files.ReadWrite>"
-#   ./publish-graph.sh <file.html> ["Documents/Agent HTML/<name>.html"]
+#   ./publish-graph.sh <file.html> ["Agent HTML/<name>.html"]
 #
-# The 2nd arg is the destination path in the user's drive (default: Documents/Agent HTML/<file>).
+# The 2nd arg is the drive-root-relative dest path (default: Agent HTML/<file>). Do NOT prefix
+# it with "Documents/" — /me/drive/root already IS the user's Documents library.
 # On success it prints the returned webUrl. Files must be <= 4 MB (use an upload session
 # otherwise — see references/api.md). ALWAYS confirm the destination with the user first.
 
@@ -16,7 +19,7 @@ FILE="${1:?usage: publish-graph.sh <file.html> [dest-path]}"
 : "${GRAPH_TOKEN:?set GRAPH_TOKEN to a delegated Graph token with Files.ReadWrite}"
 
 BASENAME="$(basename "$FILE")"
-DEST="${2:-Documents/Agent HTML/$BASENAME}"
+DEST="${2:-Agent HTML/$BASENAME}"
 
 # URL-encode the destination path segments (spaces -> %20, etc.), preserving slashes.
 ENCODED_DEST="$(printf '%s' "$DEST" | sed 's/ /%20/g')"
@@ -35,8 +38,10 @@ RESP="$(curl -sS -X PUT \
 if command -v jq >/dev/null 2>&1; then
   URL="$(printf '%s' "$RESP" | jq -r '.webUrl // empty')"
   if [ -n "$URL" ]; then
-    echo "Published. Opens in the OneUp viewer at:"
-    echo "  $URL"
+    # ?web=1 makes the browser open the OneUp viewer; the bare webUrl downloads the .html.
+    case "$URL" in *\?*) SEP='&';; *) SEP='?';; esac
+    echo "Published. Open in the OneUp viewer at:"
+    echo "  ${URL}${SEP}web=1"
   else
     echo "Unexpected response:" >&2
     printf '%s\n' "$RESP" >&2

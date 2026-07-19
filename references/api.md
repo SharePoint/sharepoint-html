@@ -6,7 +6,7 @@ only the **base URL** and the **token audience** differ.
 | | Base URL | Token audience | Typical use |
 | :-- | :-- | :-- | :-- |
 | **Microsoft Graph** (primary) | `https://graph.microsoft.com/v1.0` | `https://graph.microsoft.com` | Any agent with a Graph delegated token. |
-| **SharePoint Vroom** (alternative) | `https://{tenant}-my.sharepoint.com/_api/v2.0` (OneDrive) or `https://{tenant}.sharepoint.com/{site}/_api/v2.0` (site) | `https://{tenant}.sharepoint.com` | Agents already onboarded with a SharePoint OAuth token (SPFx, add-in, on-behalf-of). |
+| **SharePoint Vroom** (alternative) | `https://{tenant}-my.sharepoint.com/_api/v2.0` (OneDrive) or `https://{tenant}.sharepoint.com/{site}/_api/v2.0` (site) | `https://{tenant}.sharepoint.com` | Agents already onboarded with a SharePoint OAuth token (SPFx, add-in, on-behalf-of); also required for sovereign/dogfood hosts (`*.sharepoint-df.com`) that `graph.microsoft.com` does not serve. |
 
 Everything below shows Graph paths; for Vroom, swap the base URL and use a SharePoint-audience
 token — the path suffixes (`/me/drive/root:/…:/content`, `/drives/{id}/items/{id}/content`,
@@ -76,7 +76,7 @@ The simplest publish. Body is the raw HTML bytes; `Content-Type: text/html`.
 ### Create a new file (by path)
 
 ```http
-PUT https://graph.microsoft.com/v1.0/me/drive/root:/Documents/Agent HTML/<name>.html:/content
+PUT https://graph.microsoft.com/v1.0/me/drive/root:/Agent HTML/<name>.html:/content
 Authorization: Bearer <token>
 Content-Type: text/html
 
@@ -122,12 +122,12 @@ Delegated: `Files.ReadWrite`, `Files.ReadWrite.All`, or `Sites.ReadWrite.All`.
   "file": { "mimeType": "text/html", "hashes": { "quickXorHash": "…" } },
   "createdDateTime": "2026-07-18T20:15:00Z",
   "lastModifiedDateTime": "2026-07-18T20:15:00Z",
-  "parentReference": { "driveId": "b!…", "id": "01ABC…", "path": "/drive/root:/Documents/Agent HTML" }
+  "parentReference": { "driveId": "b!…", "id": "01ABC…", "path": "/drive/root:/Agent HTML" }
 }
 ```
 
-**`webUrl`** is the link to give the user — opening it renders the file in the OneUp HTML
-viewer. It is **stable across content updates**.
+**`webUrl`** is the link — hand the user `<webUrl>?web=1`. The `?web=1` opens it in the OneUp
+HTML viewer; the bare `webUrl` downloads the .html file. It is **stable across content updates**.
 
 ### Conflict behavior
 
@@ -141,7 +141,7 @@ name exists (default on `PUT …:/content` is `replace`). Use `rename` to avoid 
 For content > 4 MB, create an upload session and PUT byte ranges.
 
 ```http
-POST https://graph.microsoft.com/v1.0/me/drive/root:/Documents/Agent HTML/<name>.html:/createUploadSession
+POST https://graph.microsoft.com/v1.0/me/drive/root:/Agent HTML/<name>.html:/createUploadSession
 Authorization: Bearer <token>
 Content-Type: application/json
 
@@ -182,7 +182,7 @@ Returns the updated `driveItem`.
 Identical calls, SharePoint base URL, SharePoint-audience token:
 
 ```http
-PUT https://{tenant}-my.sharepoint.com/_api/v2.0/me/drive/root:/Documents/Agent HTML/<name>.html:/content
+PUT https://{tenant}-my.sharepoint.com/_api/v2.0/me/drive/root:/Agent HTML/<name>.html:/content
 Authorization: Bearer <sharepoint-token>
 Content-Type: text/html
 
