@@ -245,6 +245,19 @@ PUT {siteUrl}/_api/v2.0/drive/root:/Agent HTML/<name>.html:/content
 The site drive root is its default document library ("Shared Documents"), so keep the path
 root-relative. Resolve `{site-id}` with `GET /sites/{host}:/sites/{path}` (or `/teams/{path}`).
 
+### Publish by folder URL — fewest calls (Shares API)
+
+If you only have the **destination folder's URL**, skip resolving drive/site ids — encode the URL as
+a sharing token and upload into it directly:
+
+1. Encode: `u!` + unpadded base64url of the folder URL (base64, strip `=`, `/`→`_`, `+`→`-`).
+2. `GET /shares/{u!token}/driveItem` → the folder's `id` + `parentReference.driveId` (one call).
+3. `PUT /drives/{driveId}/items/{folderId}:/<name>.html:/content` → upload.
+
+That's **2 calls**, and it works for any OneDrive, site, or library. Details in
+[`references/api.md`](references/api.md#publish-by-folder-url-shares-api--fewest-calls); ready-made
+script: [`scripts/publish-to-folder.sh`](scripts/publish-to-folder.sh).
+
 ## Step 4 — Open it
 
 Give the user `<webUrl>?web=1` (the `webUrl` from the response with `?web=1` appended). The

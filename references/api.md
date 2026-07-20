@@ -205,6 +205,44 @@ Response is the same `driveItem` (read `webUrl`). Upload sessions
 
 ---
 
+## Publish by folder URL (Shares API) — fewest calls
+
+When you have the **destination folder's URL** (a OneDrive/SharePoint folder link), you can resolve it
+straight to a **driveItem** and upload into it — without knowing the drive/site/library id or
+enumerating libraries. This is the fewest-calls path and works uniformly for the user's OneDrive, any
+SharePoint site, and any (including non-default) document library.
+
+**1. Encode the folder URL as a sharing token** (`u!` + unpadded base64url): base64-encode the URL,
+strip trailing `=`, replace `/`→`_` and `+`→`-`, then prepend `u!`. The URL must be a valid URI, so
+percent-encode spaces (`%20`).
+
+**2. Resolve the folder** (1 call) — read `id` and `parentReference.driveId`:
+
+```http
+GET https://graph.microsoft.com/v1.0/shares/{u!token}/driveItem?$select=id,parentReference,webUrl
+Authorization: Bearer {token}
+```
+
+**3. Upload into the folder** (1 call):
+
+```http
+PUT https://graph.microsoft.com/v1.0/drives/{driveId}/items/{folderId}:/<name>.html:/content?@microsoft.graph.conflictBehavior=replace
+Authorization: Bearer {token}
+Content-Type: text/html
+
+<!DOCTYPE html> … your document …
+```
+
+Returns the new file's `driveItem`; read `webUrl` and give the user `<webUrl>?web=1`.
+
+Vroom equivalent: same paths under `{host}/_api/v2.0` (e.g.
+`GET https://{tenant}.sharepoint.com/_api/v2.0/shares/{u!token}/driveItem`) with a SharePoint-audience
+token. Permissions: `Files.ReadWrite` (own drive) or `Sites.ReadWrite.All` (sites). See
+[`shares_get`](../api/shares_get.md) for the full Shares API. A ready-made example is
+[`scripts/publish-to-folder.sh`](../scripts/publish-to-folder.sh).
+
+---
+
 ## Blocked file extensions
 
 SharePoint blocks some extensions from upload (e.g. `.ashx`, `.asmx`, `.json`, `.soap`,
