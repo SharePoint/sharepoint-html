@@ -211,8 +211,10 @@ For files > 4 MB use an **upload session** (`createUploadSession`) — see
 
 ### Publish via SharePoint Vroom (alternative)
 
-Same shape, SharePoint base URL, SharePoint-audience token. **Required** for sovereign / dogfood
-hosts (e.g. `*.sharepoint-df.com`) that `graph.microsoft.com` does not serve:
+Same shape, SharePoint base URL, SharePoint-audience token. Use this when you already hold a
+SharePoint OAuth token (SPFx / add-in / on-behalf-of) or want to target a specific SharePoint host
+or site directly. (`graph.microsoft.com` already routes own-drive uploads to the caller's farm —
+including dogfood rings like `*.sharepoint-df.com` — so Graph alone is usually enough.)
 
 ```
 PUT https://{tenant}-my.sharepoint.com/_api/v2.0/me/drive/root:/Agent HTML/<name>.html:/content
@@ -225,6 +227,23 @@ Content-Type: text/html
 Returns the same driveItem (read `webUrl`). Full details, including site-drive paths
 (`/_api/v2.0/drives/{driveId}/items/{itemId}/content`), in
 [`references/api.md`](references/api.md#vroom-sharepoint-_apiv20).
+
+### Publish into a SharePoint site library (instead of your OneDrive)
+
+Same call against a **site drive**. With Graph (scope `Sites.ReadWrite.All`):
+
+```
+PUT https://graph.microsoft.com/v1.0/sites/{site-id}/drive/root:/Agent HTML/<name>.html:/content
+```
+
+or Vroom against the site host:
+
+```
+PUT {siteUrl}/_api/v2.0/drive/root:/Agent HTML/<name>.html:/content
+```
+
+The site drive root is its default document library ("Shared Documents"), so keep the path
+root-relative. Resolve `{site-id}` with `GET /sites/{host}:/sites/{path}` (or `/teams/{path}`).
 
 ## Step 4 — Open it
 

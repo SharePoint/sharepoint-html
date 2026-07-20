@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # publish-graph.sh — publish an HTML file to the user's OneDrive via Microsoft Graph.
-# NOTE: Graph (graph.microsoft.com) targets production SPO. For sovereign / dogfood hosts
-# (e.g. *.sharepoint-df.com) use the Vroom _api/v2.0 endpoint with a SharePoint-audience token.
+# NOTE: graph.microsoft.com routes to whichever SPO farm holds the caller's OneDrive (based on the
+# token) — including dogfood rings like *.sharepoint-df.com — so Graph "just works" for own-drive
+# uploads. Use Vroom (_api/v2.0) only when you hold a SharePoint-audience token or want to target a
+# specific SharePoint site directly (see references/api.md).
 #
 # Usage:
 #   export GRAPH_TOKEN="<delegated access token with Files.ReadWrite>"

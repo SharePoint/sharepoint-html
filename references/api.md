@@ -6,11 +6,16 @@ only the **base URL** and the **token audience** differ.
 | | Base URL | Token audience | Typical use |
 | :-- | :-- | :-- | :-- |
 | **Microsoft Graph** (primary) | `https://graph.microsoft.com/v1.0` | `https://graph.microsoft.com` | Any agent with a Graph delegated token. |
-| **SharePoint Vroom** (alternative) | `https://{tenant}-my.sharepoint.com/_api/v2.0` (OneDrive) or `https://{tenant}.sharepoint.com/{site}/_api/v2.0` (site) | `https://{tenant}.sharepoint.com` | Agents already onboarded with a SharePoint OAuth token (SPFx, add-in, on-behalf-of); also required for sovereign/dogfood hosts (`*.sharepoint-df.com`) that `graph.microsoft.com` does not serve. |
+| **SharePoint Vroom** (alternative) | `https://{tenant}-my.sharepoint.com/_api/v2.0` (OneDrive) or `https://{tenant}.sharepoint.com/{site}/_api/v2.0` (site) | `https://{tenant}.sharepoint.com` | Agents already onboarded with a SharePoint OAuth token (SPFx, add-in, on-behalf-of), or targeting a specific SharePoint host/site directly. |
 
 Everything below shows Graph paths; for Vroom, swap the base URL and use a SharePoint-audience
 token — the path suffixes (`/me/drive/root:/…:/content`, `/drives/{id}/items/{id}/content`,
 `/createUploadSession`) are identical.
+
+> `graph.microsoft.com` routes each request to the SPO farm that holds the caller's OneDrive/site
+> based on the token — including dogfood rings such as `*.sharepoint-df.com` — so Graph "just works"
+> without choosing a host. Only truly separate national clouds (GCC High, DoD, 21Vianet/China) use
+> different Graph/SharePoint endpoints.
 
 ---
 
