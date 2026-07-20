@@ -105,21 +105,28 @@ injects the results before your script runs:
 
 ```html
 <script type="application/json" class="ka-livedata-manifest">
-[{"spItemUrl":"https://contoso.sharepoint.com/…/_api/v2.0/drives/{driveId}/items/{itemId}"}]
+[{ "spItemUrl": "https://contoso.sharepoint.com/_api/v2.0/drives/{driveId}/items/{itemId}", "fileName": "data.csv" }]
 </script>
 ```
 
-At view time the host populates `window.__LD_RESULTS__`, keyed by `spItemUrl`. Your inline
-script reads from it — no `fetch` needed.
+Before your script runs, the host sets `window.__LD_RESULTS__`, keyed by the exact `spItemUrl`.
+Each value is `{ format, content, error?, metadata }` — **read `content` (a string) and check `error`**.
 
-- **Item cap:** 32 per page.
-- **Per-item size cap:** 50 MB.
-- **Supported formats:** text, csv, xlsx-sheets.
-- **Refresh:** `postMessage({type:'ka-html-viewer-refresh'}, '*')` to the parent (debounced
-  to 5s).
+Non-obvious but essential:
 
-See [`assets/templates/livedata-dashboard.html`](assets/templates/livedata-dashboard.html)
-for a complete working example.
+- **Always include `fileName` (with extension)** in each item — the host picks the `csv` / `xlsx-sheets` /
+  `text` decoder from it. Without it an `.xlsx` comes back unreadable and a `.csv` is not parsed as csv.
+- **`spItemUrl` must contain `/drives/{driveId}/items/{itemId}`** (the origin is ignored, rebuilt from the
+  viewer session). Get those ids by resolving the file: `GET /shares/{u!token}/driveItem` →
+  `parentReference.driveId` + `id`.
+- **Refresh RE-LOADS your iframe** with fresh data — `postMessage({type:'ka-html-viewer-refresh'}, '*')`
+  (debounced 5s). There is **no** inbound "updated" event to listen for.
+- **Treat the content as untrusted** — build DOM with `textContent`, never `innerHTML` it.
+- Caps: 32 items/page (over-cap drops all results), 50 MB/item; formats: text, csv, xlsx-sheets.
+
+**Full protocol + a complete worked dashboard:** [`references/live-data.md`](references/live-data.md)
+(also mirrored in your tenant's `/_html/llms.txt`). Table-only starter:
+[`assets/templates/livedata-dashboard.html`](assets/templates/livedata-dashboard.html).
 
 ---
 

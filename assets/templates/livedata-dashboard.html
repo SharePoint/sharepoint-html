@@ -1,20 +1,19 @@
 <!DOCTYPE html>
 <!--
-  livedata-dashboard.html — renders LIVE SharePoint file data in the OneUp viewer.
+  livedata-dashboard.html — render LIVE SharePoint file data in the OneUp HTML viewer.
 
-  Runtime fetch is blocked by CSP, so data is NOT fetched by this page. Instead you
-  declare the SharePoint items in a `ka-livedata-manifest` <script> tag; the host
-  prefetches each one server-side (with the viewer's credentials) and injects the
-  results into `window.__LD_RESULTS__`, keyed by `spItemUrl`, BEFORE your script runs.
+  Runtime fetch is blocked by CSP, so this page does NOT fetch data. You declare the file in the
+  `ka-livedata-manifest` block; the host prefetches it server-side (with the viewer's credentials) and
+  injects the result into `window.__LD_RESULTS__` (keyed by spItemUrl) BEFORE this script runs.
 
-  Caps: 32 items/page, 50 MB/item, formats: text | csv | xlsx-sheets.
+  This is a table-only starter. Full protocol + an analytics example: ../../references/live-data.md.
 
-  Steps to use:
-   1. Put your item's spItemUrl in the manifest below (Graph/Vroom driveItem URL of the
-      csv/text/xlsx file). REPLACE the placeholder.
-   2. Adapt renderFromResult() to your data's shape — the exact per-item result shape is
-      defined by the viewer; see /_html/llms.txt for the current schema. This example
-      treats a CSV result as raw text.
+  TO USE:
+   1. Put your file's spItemUrl in the manifest AND in the SP_ITEM_URL constant (keep them identical).
+      spItemUrl must contain /drives/{driveId}/items/{itemId}. Get those ids by resolving the file:
+      GET /shares/{u!token}/driveItem?$select=id,parentReference  ->  parentReference.driveId + id.
+   2. ALWAYS set "fileName" (with extension) — the host picks the csv/xlsx-sheets/text decoder from it.
+   3. Replace the <!-- REPLACE --> bits.
 -->
 <html lang="en">
 <head>
@@ -22,10 +21,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title><!-- REPLACE: title -->Live SharePoint Data</title>
 
-  <!-- REPLACE: the spItemUrl(s) of the SharePoint file(s) to render (max 32). -->
+  <!-- REPLACE: spItemUrl + fileName of the file to render (max 32 items). -->
   <script type="application/json" class="ka-livedata-manifest">
   [
-    { "spItemUrl": "https://contoso.sharepoint.com/sites/Sales/_api/v2.0/drives/{driveId}/items/{itemId}" }
+    { "spItemUrl": "https://contoso.sharepoint.com/_api/v2.0/drives/{driveId}/items/{itemId}", "fileName": "data.csv" }
   ]
   </script>
 
@@ -48,7 +47,7 @@
 <body>
   <div class="wrap">
     <header>
-      <h1><!-- REPLACE: heading -->Sales — Live from SharePoint</h1>
+      <h1><!-- REPLACE: heading -->Live from SharePoint</h1>
       <button id="refresh" type="button">Refresh</button>
     </header>
     <div id="root"><div class="empty">Loading live data…</div></div>
@@ -56,68 +55,62 @@
 
   <script>
     (function () {
-      // The item URL(s) declared in the manifest above. Keep in sync with the manifest.
-      var SP_ITEM_URL = 'https://contoso.sharepoint.com/sites/Sales/_api/v2.0/drives/{driveId}/items/{itemId}';
+      // MUST match the spItemUrl declared in the manifest above.
+      var SP_ITEM_URL = 'https://contoso.sharepoint.com/_api/v2.0/drives/{driveId}/items/{itemId}';
 
-      function getResult(url) {
-        var all = window.__LD_RESULTS__ || {};
-        return all[url];
-      }
-
-      // Adapt to your data's shape. This handles a CSV result delivered as raw text
-      // (a string, or an object with a text/content field).
-      function toText(result) {
-        if (result == null) return null;
-        if (typeof result === 'string') return result;
-        return result.content || result.text || result.value || null;
-      }
-
+      // CSV parser (handles simple "quoted" fields). For xlsx-sheets, split on
+      // <sheet name="...">...</sheet> blocks first — the text between the tags is CSV.
       function parseCsv(text) {
         return text.trim().split(/\r?\n/).map(function (line) {
-          return line.split(',').map(function (c) { return c.trim(); });
+          return line.split(',').map(function (c) { return c.trim().replace(/^"|"$/g, ''); });
         });
       }
 
+      // Build the table with textContent only — LiveData content is UNTRUSTED, never innerHTML it.
       function renderTable(rows) {
-        if (!rows.length) return '<div class="empty">No rows.</div>';
-        var head = rows[0], body = rows.slice(1);
-        var html = '<table><thead><tr>';
-        head.forEach(function (h) { html += '<th>' + esc(h) + '</th>'; });
-        html += '</tr></thead><tbody>';
-        body.forEach(function (r) {
-          html += '<tr>';
-          r.forEach(function (c) { html += '<td>' + esc(c) + '</td>'; });
-          html += '</tr>';
+        var table = document.createElement('table');
+        var thead = document.createElement('thead');
+        var htr = document.createElement('tr');
+        (rows[0] || []).forEach(function (h) { var th = document.createElement('th'); th.textContent = h; htr.appendChild(th); });
+        thead.appendChild(htr); table.appendChild(thead);
+        var tbody = document.createElement('tbody');
+        rows.slice(1).forEach(function (r) {
+          var tr = document.createElement('tr');
+          r.forEach(function (c) { var td = document.createElement('td'); td.textContent = c; tr.appendChild(td); });
+          tbody.appendChild(tr);
         });
-        return html + '</tbody></table>';
+        table.appendChild(tbody);
+        return table;
       }
 
-      function esc(s) {
-        return String(s).replace(/[&<>"]/g, function (ch) {
-          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch];
-        });
+      function note(msg) {
+        var d = document.createElement('div'); d.className = 'note'; d.textContent = msg; return d;
       }
 
       function render() {
         var root = document.getElementById('root');
-        var text = toText(getResult(SP_ITEM_URL));
-        if (text == null) {
-          root.innerHTML = '<div class="note">No live data yet. This page shows live content only ' +
-            'inside SharePoint\u2019s OneUp viewer, where the host injects <code>window.__LD_RESULTS__</code>. ' +
-            'Confirm the <code>spItemUrl</code> in the manifest points to a csv/text/xlsx item you can read.</div>';
+        root.textContent = '';
+        var result = (window.__LD_RESULTS__ || {})[SP_ITEM_URL];
+
+        if (!result) {
+          root.appendChild(note('No live data yet. This page shows live content only inside SharePoint\u2019s ' +
+            'OneUp viewer, where the host injects window.__LD_RESULTS__. Confirm the spItemUrl in the manifest ' +
+            'points to a csv/text/xlsx item you can read.'));
           return;
         }
-        root.innerHTML = renderTable(parseCsv(text));
+        if (result.error) { root.appendChild(note('Could not load data: ' + result.error)); return; }
+        var text = result.content;
+        if (text == null || text === '') { root.appendChild(note('The file is empty.')); return; }
+
+        var rows = parseCsv(text);
+        if (!rows.length) { root.appendChild(note('No rows.')); return; }
+        root.appendChild(renderTable(rows));
       }
 
-      // Ask the host to re-prefetch (debounced to ~5s by the viewer).
+      // Ask the host to re-prefetch (debounced to ~5s). The host RELOADS this iframe with fresh data —
+      // there is no inbound "updated" message to listen for.
       document.getElementById('refresh').addEventListener('click', function () {
         try { parent.postMessage({ type: 'ka-html-viewer-refresh' }, '*'); } catch (e) {}
-      });
-
-      // Results are injected before load; also re-render if the host posts an update.
-      window.addEventListener('message', function (e) {
-        if (e && e.data && e.data.type === 'ka-html-viewer-livedata-updated') render();
       });
 
       render();
