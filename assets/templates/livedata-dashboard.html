@@ -9,7 +9,7 @@
   This is a table-only starter. Full protocol + an analytics example: ../../references/live-data.md.
 
   TO USE:
-   1. Put your file's spItemUrl in the manifest AND in the SP_ITEM_URL constant (keep them identical).
+   1. Put your file's spItemUrl in the manifest (the code derives the key from the injected results).
       spItemUrl must contain /drives/{driveId}/items/{itemId}. Get those ids by resolving the file:
       GET /shares/{u!token}/driveItem?$select=id,parentReference  ->  parentReference.driveId + id.
    2. ALWAYS set "fileName" (with extension) — the host picks the csv/xlsx-sheets/text decoder from it.
@@ -55,8 +55,7 @@
 
   <script>
     (function () {
-      // MUST match the spItemUrl declared in the manifest above.
-      var SP_ITEM_URL = 'https://contoso.sharepoint.com/_api/v2.0/drives/{driveId}/items/{itemId}';
+      // No hard-coded key: it is derived from the injected results in render() (avoids drift with the manifest).
 
       // CSV parser (handles simple "quoted" fields). For xlsx-sheets, split on
       // <sheet name="...">...</sheet> blocks first — the text between the tags is CSV.
@@ -90,7 +89,8 @@
       function render() {
         var root = document.getElementById('root');
         root.textContent = '';
-        var result = (window.__LD_RESULTS__ || {})[SP_ITEM_URL];
+        var results = window.__LD_RESULTS__ || {};
+        var result = results[Object.keys(results)[0]]; // single-item manifest; for many, read the manifest <script> JSON
 
         if (!result) {
           root.appendChild(note('No live data yet. This page shows live content only inside SharePoint\u2019s ' +

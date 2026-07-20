@@ -173,6 +173,11 @@ Full token flows, scopes, and consent are in [`references/api.md`](references/ap
 
 ### Confirm before writing
 
+First **preflight** the HTML — run `scripts/preflight.sh <file>`; it greps for forbidden APIs and checks
+that every LiveData manifest item has `spItemUrl` + `fileName` ("renders blank with no error" is the top
+failure). Then **list the destination folder** (`GET …/children`) to detect a name collision, so you can
+tell the user accurately whether this is a **create** or an **overwrite**.
+
 Before the upload call, show the user exactly what will happen and get a yes:
 
 ```

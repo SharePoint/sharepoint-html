@@ -97,6 +97,10 @@ PUT /sites/{site-id}/drive/items/{parent-id}:/{filename}:/content
 PUT /users/{user-id}/drive/items/{parent-id}:/{filename}:/content
 ```
 
+> **Path encoding:** in `root:/<path>:` addressing, percent-encode spaces and special characters in each
+> path segment (e.g. `Agent%20HTML`, and a name like `weird%20%5E!%40.html`). To avoid encoding entirely,
+> address by ids instead: `PUT /drives/{driveId}/items/{parentId}:/{name}:/content`.
+
 ### Replace an existing file (by item id)
 
 ```http
@@ -242,6 +246,19 @@ token. Permissions: `Files.ReadWrite` (own drive) or `Sites.ReadWrite.All` (site
 [`scripts/publish-to-folder.sh`](../scripts/publish-to-folder.sh).
 
 ---
+
+## Reading a file's content (when designing against it)
+
+To inspect a file while authoring (e.g. to learn a CSV's columns before building a dashboard), download
+it as the signed-in user:
+
+```
+GET /drives/{driveId}/items/{itemId}/content
+```
+
+This returns a **302 redirect** to a short-lived pre-authenticated download URL — **follow redirects**
+(`fetch` follows automatically; `curl` needs `-L`) or you get an empty body. (At view time the LiveData
+flow does this for you server-side; this note is only for authoring-time inspection.)
 
 ## Blocked file extensions
 

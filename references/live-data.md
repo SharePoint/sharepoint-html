@@ -49,6 +49,12 @@ Then build: `https://{host}/_api/v2.0/drives/{driveId}/items/{itemId}` **or**
 `https://graph.microsoft.com/v1.0/drives/{driveId}/items/{itemId}`. Either works — only `driveId`
 + `itemId` are read.
 
+> **Two gotchas when resolving.** (1) Set `fileName` from the **resolved** `name`/extension, **not** from
+> the sharing-URL prefix — a `:x:`/`:w:`/`:p:` link prefix indicates the Office app, not the file type (an
+> `:x:` link is often a real `.csv`), and the wrong extension picks the wrong decoder. Add `name,file` to
+> your `$select`. (2) If you download the file to inspect it, `GET …/items/{itemId}/content` returns a
+> **302** to a pre-authenticated URL — follow redirects (`fetch` does automatically; `curl` needs `-L`).
+
 ---
 
 ## 3. Read the injected results
@@ -72,7 +78,9 @@ window.__LD_RESULTS__ = {
 
 **Reading rules:**
 
-1. Key by the **exact** `spItemUrl` string you declared (keep a constant in sync with the manifest).
+1. Key by the `spItemUrl` — **derive it from the injected map** (`Object.keys(window.__LD_RESULTS__)[0]`
+   for a single item, or read the manifest `<script>` JSON for many) instead of duplicating the manifest
+   string in code.
 2. If `window.__LD_RESULTS__` **or your entry** is missing → you are **not** inside the viewer (the page
    is also opened directly while authoring). Render a friendly placeholder; do not crash.
 3. If `entry.error` is set → show it. Note: **access-denied is sometimes reported as `not-found`.**
@@ -129,6 +137,10 @@ window.__LD_RESULTS__ = {
   Build DOM with `textContent` / `createElement`, or escape.
 - Runtime network APIs stay blocked — LiveData is the only data path. Never put secrets in the page.
 
+> **Preflight before publishing.** Run `scripts/preflight.sh <file.html>` — it greps for forbidden APIs
+> and checks that every manifest item has both `spItemUrl` and `fileName`. "Renders blank with no error" is
+> the top failure mode; catch it statically.
+
 ---
 
 ## 8. Complete worked example — a CSV analytics dashboard
@@ -164,8 +176,7 @@ table. Everything is inline and built with `textContent` (safe for untrusted dat
 <div id="root">Loading live data…</div>
 <button id="refresh" type="button">Refresh</button>
 <script>
-  // Keep this identical to the manifest spItemUrl above.
-  var KEY = "https://contoso.sharepoint.com/_api/v2.0/drives/{driveId}/items/{itemId}";
+  // No hard-coded key: derive it from the injected results (avoids drift with the manifest).
 
   function el(tag, text) { var e = document.createElement(tag); if (text != null) e.textContent = String(text); return e; }
 
@@ -176,7 +187,9 @@ table. Everything is inline and built with `textContent` (safe for untrusted dat
   function render() {
     var root = document.getElementById("root");
     root.textContent = "";
-    var r = (window.__LD_RESULTS__ || {})[KEY];
+    var results = window.__LD_RESULTS__ || {};
+    var KEY = Object.keys(results)[0]; // single-item manifest; for many, read the manifest <script> JSON
+    var r = KEY ? results[KEY] : null;
     if (!r) { root.textContent = "Open this file in SharePoint's OneUp viewer to see live data."; return; }
     if (r.error) { root.textContent = "Could not load data: " + r.error; return; }
 
