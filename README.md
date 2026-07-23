@@ -24,20 +24,30 @@ Copilot CLI, or any Agent-Skills-compatible client) how to:
 | [`assets/templates/dashboard.html`](assets/templates/dashboard.html) | Self-contained metrics/status dashboard (no external data). |
 | [`assets/templates/livedata-dashboard.html`](assets/templates/livedata-dashboard.html) | Live SharePoint data (csv/text/xlsx) via the LiveData manifest. |
 | [`scripts/publish-graph.sh`](scripts/publish-graph.sh) | Helper: publish an HTML file via Microsoft Graph. |
+| [`install.sh`](install.sh) | One-command installer (Claude Code, Codex, Copilot CLI). |
 
 ## Install the skill
 
 This repo follows the open [Agent Skills](https://agentskills.io) format — it works in any
 compatible client (Claude Code, Codex, Copilot CLI, and others).
 
+**One command** — installs for Claude Code, Codex, and Copilot CLI (auto-detects which you have):
+
 ```bash
-# Clone into your agent's skills directory, e.g.:
-git clone https://github.com/zhiliu_microsoft/sharepoint-html ~/.claude/skills/sharepoint-html
-# or ~/.codex/skills/, ~/.copilot/skills/, etc. (per your client)
+curl -fsSL https://raw.githubusercontent.com/SharePoint/sharepoint-html/main/install.sh | sh
 ```
 
-Or point your client's skill loader at this repo. The skill activates whenever a user asks to
-create/host/publish/share a web page, dashboard, report, or diagram in Microsoft 365.
+**Or via the cross-agent Agent Skills CLI** (installs to all detected agents):
+
+```bash
+npx skills add SharePoint/sharepoint-html
+```
+
+Both drop the skill into your agent's user-level skills directory (e.g.
+`~/.claude/skills/sharepoint-html`, `~/.agents/skills/sharepoint-html`,
+`~/.copilot/skills/sharepoint-html`) — or clone this repo into that directory by hand. The
+skill activates whenever a user asks to create/host/publish/share a web page, dashboard,
+report, or diagram in Microsoft 365.
 
 ## The live, authoritative contract
 
