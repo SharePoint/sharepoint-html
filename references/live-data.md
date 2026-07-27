@@ -33,9 +33,65 @@ Multiple manifest blocks are allowed; the host **unions and de-dupes** them by `
 | `uniqueId` | No | SharePoint item GUID; forwarded for attribution. |
 | `label` | No | Display label passed through to your code. |
 
+### SharePoint **list** items (`kind:"list"`)
+
+Instead of a file, a manifest item can point at a **SharePoint list**. The host renders the list
+server-side (the same engine the Lists UI uses), flattens every column to a display string, and injects
+it as **`format:"rows"`** (see §3/§4). Use this for list-backed dashboards.
+
+```html
+<script type="application/json" class="ka-livedata-manifest">
+[
+  {
+    "kind": "list",
+    "spItemUrl": "list:{webUrl}/{listId}",
+    "webUrl": "https://{tenant}.sharepoint.com/teams/{site}",
+    "listId": "{list-guid}",
+    "listServerRelativeUrl": "/teams/{site}/Lists/{list}",
+    "select": ["Title", "Amount", "Region"]
+  }
+]
+</script>
+```
+
+| Field | Required | Meaning |
+| :--- | :--- | :--- |
+| `kind` | **Yes** | Must be `"list"`. Omit (or `"file"`) selects the file path above. |
+| `spItemUrl` | **Yes** | A **synthetic** key `list:{webUrl}/{listId}` — the de-dupe id and `__LD_RESULTS__` key. It is **never fetched**; the fetch identity is `webUrl` + `listId`. |
+| `webUrl` | **Yes** | Absolute web URL of the site the list lives on. **Host-validated** against the tenant allowlist before any credentialed fetch (the trust boundary). |
+| `listId` | **Yes** | The list GUID. |
+| `listServerRelativeUrl` | No | Server-relative list URL; preferred fetch identity when known. |
+| `viewId` | No | Render a specific view's columns. |
+| `select` | No | Array of **INTERNAL** column names to fetch (never display names); they become the result `headers`. |
+| `top` | No | Row-count hint; the host clamps it to its own ceiling. |
+| `label` | No | Display label passed through to your code. |
+
+**How to get `listId` + INTERNAL column names** (at authoring time, as the signed-in user). The site
+(web) URL is everything in the list URL **before** `/Lists/`. Either API works:
+
+- **SharePoint REST** (one hop; send `Accept: application/json;odata=nometadata`):
+  - `GET {webUrl}/_api/web/lists/getbytitle('{ListDisplayName}')?$select=Id&$expand=RootFolder`
+    → `Id` (the `listId`) + `RootFolder/ServerRelativeUrl` (the `listServerRelativeUrl`).
+  - `GET {webUrl}/_api/web/lists/getbytitle('{ListDisplayName}')/fields?$select=InternalName,Title,TypeAsString&$filter=Hidden eq false`
+    → columns. Put **`InternalName`** in `select` (`TypeAsString` tells you numeric vs choice vs date).
+  - Docs: <https://learn.microsoft.com/en-us/sharepoint/dev/sp-add-ins/working-with-lists-and-list-items-with-rest>
+- **Microsoft Graph** equivalent (needs a site-id hop first):
+  - `GET /sites/{hostname}:/{server-relative-path}?$select=id` → site-id
+  - `GET /sites/{site-id}/lists/{list-id}/columns` (schema; `name` = internal, `displayName` = title)
+  - `GET /sites/{site-id}/lists/{list-id}/items?$expand=fields` (data)
+  - Docs: <https://learn.microsoft.com/en-us/graph/api/list-list-columns?view=graph-rest-1.0>
+
+> **The internal name can differ from the display Title** — e.g. a column shown as "City" may have
+> `InternalName` `Ciity` (SharePoint keeps the original internal name after a rename). Always drive
+> `select` (and your result-reading code) from `InternalName`. These resolve steps run in **your agent**
+> at authoring time, not in the generated HTML — the page only ever reads `window.__LD_RESULTS__`.
+
 ---
 
 ## 2. How to get the `spItemUrl`
+
+> This section is for **file** items. **List** items (`kind:"list"`) don't use a driveItem `spItemUrl` —
+> see *SharePoint list items* in §1 for how to resolve `webUrl` + `listId` + column names instead.
 
 It only needs to embed the file's `driveId` + `itemId`. As the signed-in user, resolve the file once:
 
@@ -65,7 +121,7 @@ Before your scripts run, the host defines this global, keyed by the **exact** `s
 window.__LD_RESULTS__ = {
   "<spItemUrl>": {
     spItemUrl: "<same string you declared>",
-    format:    "csv" | "text" | "xlsx-sheets",  // decoder used, from the fileName extension
+    format:    "csv" | "text" | "xlsx-sheets" | "rows",  // decoder used; "rows" = SharePoint list (JSON {headers,rows})
     content:   "<decoded string>",               // present on SUCCESS (see §4)
     metadata:  { fileName, extension },
     error:     "<message>",                       // present on FAILURE, instead of content
@@ -108,6 +164,15 @@ window.__LD_RESULTS__ = {
 
   Split on the `<sheet name="...">` … `</sheet>` blocks; the text between the tags is **CSV** (or the
   literal `(empty sheet)`).
+- **`rows`** (SharePoint **lists**) → `content` is a JSON string `{ "headers": string[], "rows": string[][] }`,
+  already flattened to display strings host-side (`headers` are the **INTERNAL** column names; each
+  `rows[i]` is aligned to `headers`). `JSON.parse(content)` — no CSV parsing needed. Example:
+
+  ```js
+  var data = JSON.parse(entry.content);        // { headers, rows }
+  var obj = {};                                // re-key one row by header
+  data.headers.forEach(function (h, i) { obj[h] = data.rows[0][i]; });
+  ```
 
 ---
 
@@ -116,7 +181,9 @@ window.__LD_RESULTS__ = {
 - **Max 32 items per page** (union of all manifests). Exceeding it **drops ALL results** (every fragment
   renders empty) — keep manifests small (5 or fewer files is typical).
 - **Max 50 MB per item.** An item with no `Content-Length` header or over the cap is refused
-  (`errorCode: "fetch-failed"`).
+  (`errorCode: "fetch-failed"`). Files only.
+- **SharePoint list items: max 100,000 rows.** A larger list is truncated to the cap and **still renders**,
+  with a non-blocking `warning` (not an error) — surface it if you compute totals/counts.
 - Fetches bypass the HTTP cache, so a refresh always reflects the latest saved file.
 
 ---
@@ -138,8 +205,8 @@ window.__LD_RESULTS__ = {
 - Runtime network APIs stay blocked — LiveData is the only data path. Never put secrets in the page.
 
 > **Preflight before publishing.** Run `scripts/preflight.sh <file.html>` — it greps for forbidden APIs
-> and checks that every manifest item has both `spItemUrl` and `fileName`. "Renders blank with no error" is
-> the top failure mode; catch it statically.
+> and checks manifest items (file items need `spItemUrl` + `fileName`; `kind:"list"` items need `spItemUrl`
+> + `webUrl` + `listId`). "Renders blank with no error" is the top failure mode; catch it statically.
 
 ---
 
@@ -240,4 +307,6 @@ table. Everything is inline and built with `textContent` (safe for untrusted dat
 ```
 
 See also [`../assets/templates/livedata-dashboard.html`](../assets/templates/livedata-dashboard.html)
-for a table-only starting point.
+for a table-only starting point, and
+[`../assets/templates/livedata-list-dashboard.html`](../assets/templates/livedata-list-dashboard.html)
+for a **SharePoint list** (`kind:"list"`) dashboard.

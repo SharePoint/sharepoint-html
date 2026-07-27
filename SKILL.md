@@ -122,7 +122,15 @@ Non-obvious but essential:
 - **Refresh RE-LOADS your iframe** with fresh data — `postMessage({type:'ka-html-viewer-refresh'}, '*')`
   (debounced 5s). There is **no** inbound "updated" event to listen for.
 - **Treat the content as untrusted** — build DOM with `textContent`, never `innerHTML` it.
-- Caps: 32 items/page (over-cap drops all results), 50 MB/item; formats: text, csv, xlsx-sheets.
+- Caps: 32 items/page (over-cap drops all results), 50 MB/item; formats: text, csv, xlsx-sheets, rows.
+
+**SharePoint lists** — a manifest item can also point at a **list** (`kind:"list"` with `webUrl` + `listId`,
+plus optional `select` of **INTERNAL** column names). The host renders it server-side and injects it as
+`format:"rows"` — `content` is a JSON string `{ headers, rows }` (already flattened; up to 100,000 rows,
+truncation sets a non-blocking `warning`). Resolve `listId` + internal column names at authoring time via
+`GET {webUrl}/_api/web/lists/getbytitle('{Name}')/fields?$select=InternalName,Title,TypeAsString` (or Graph
+`/sites/{site-id}/lists/{list-id}/columns`). Internal names can differ from the display title (e.g. "City"
+→ `Ciity`). See [`references/live-data.md`](references/live-data.md).
 
 **Full protocol + a complete worked dashboard:** [`references/live-data.md`](references/live-data.md)
 (also mirrored in your tenant's `/_html/llms.txt`). Table-only starter:
@@ -139,6 +147,7 @@ template from [`assets/templates/`](assets/templates/) instead of hand-writing:
 | :------- | :----------------------------- |
 | `dashboard.html` | …build a self-contained metrics/status dashboard (no external data). |
 | `livedata-dashboard.html` | …render **live SharePoint file data** (csv/xlsx/text) via the LiveData manifest. |
+| `livedata-list-dashboard.html` | …render a **live SharePoint list** (`kind:"list"` → `format:"rows"`) — KPIs, category charts, table. |
 
 Read the chosen file, replace its `<!-- REPLACE: … -->` placeholders with the user's real
 content, verify it against the contract above, then publish.
@@ -174,9 +183,10 @@ Full token flows, scopes, and consent are in [`references/api.md`](references/ap
 ### Confirm before writing
 
 First **preflight** the HTML — run `scripts/preflight.sh <file>`; it greps for forbidden APIs and checks
-that every LiveData manifest item has `spItemUrl` + `fileName` ("renders blank with no error" is the top
-failure). Then **list the destination folder** (`GET …/children`) to detect a name collision, so you can
-tell the user accurately whether this is a **create** or an **overwrite**.
+LiveData manifest items (file items need `spItemUrl` + `fileName`; `kind:"list"` items need `spItemUrl` +
+`webUrl` + `listId`) ("renders blank with no error" is the top failure). Then **list the destination
+folder** (`GET …/children`) to detect a name collision, so you can tell the user accurately whether this
+is a **create** or an **overwrite**.
 
 Before the upload call, show the user exactly what will happen and get a yes:
 
