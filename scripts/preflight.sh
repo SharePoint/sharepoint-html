@@ -2,8 +2,9 @@
 # preflight.sh - static compliance check for a OneUp HTML file BEFORE publishing.
 #
 # The top failure mode is "renders blank with no error" (the CSP + sandbox fail silently), so catch
-# the common causes here: external resources, runtime network, storage, and - for LiveData - a manifest
-# item missing its fileName (which makes the host mis-decode the file).
+# the common causes here: external resources, runtime network, storage, and - for LiveData - a FILE
+# manifest item missing its fileName (which makes the host mis-decode the file). kind:"list" items are
+# checked for webUrl + listId instead (they carry no fileName).
 #
 # Usage:  ./preflight.sh <file.html>
 # Exit 0 = passed (warnings allowed); non-zero = a hard failure to fix before publishing.
@@ -52,11 +53,23 @@ if grep -q 'ka-livedata-manifest' "$FILE"; then
   else
     echo "FAIL  manifest missing spItemUrl"; fail=$((fail + 1))
   fi
-  if grep -q '"fileName"' "$FILE"; then
-    echo "ok    manifest has fileName (decoder selector)"
+  # A kind:"list" item points at a SharePoint list; it carries webUrl + listId instead of a fileName.
+  if grep -qE '"kind"[[:space:]]*:[[:space:]]*"list"' "$FILE"; then
+    echo "ok    manifest has a kind:\"list\" item (SharePoint list)"
+    if grep -q '"webUrl"' "$FILE" && grep -q '"listId"' "$FILE"; then
+      echo "ok    list item has webUrl + listId"
+    else
+      echo "FAIL  kind:\"list\" item missing webUrl and/or listId - the host cannot resolve the list."
+      fail=$((fail + 1))
+    fi
   else
-    echo "FAIL  manifest missing fileName - the host will mis-decode the file. Add fileName WITH the real extension."
-    fail=$((fail + 1))
+    # File manifest: fileName is the decoder selector.
+    if grep -q '"fileName"' "$FILE"; then
+      echo "ok    manifest has fileName (decoder selector)"
+    else
+      echo "FAIL  file manifest missing fileName - the host will mis-decode the file. Add fileName WITH the real extension."
+      fail=$((fail + 1))
+    fi
   fi
 fi
 

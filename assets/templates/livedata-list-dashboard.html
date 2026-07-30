@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<!--
+  livedata-list-dashboard.html — render a LIVE SharePoint LIST in the OneUp HTML viewer.
+
+  Runtime fetch is blocked by CSP, so this page does NOT fetch data. You declare the LIST in the
+  `ka-livedata-manifest` block (kind:"list"); the host renders it server-side (the same engine the
+  Lists UI uses, with the viewer's credentials), flattens every column to a display string, and
+  injects the result into `window.__LD_RESULTS__` (keyed by the synthetic spItemUrl) BEFORE this
+  script runs — as format:"rows", where content is a JSON string { headers, rows }.
+
+  Full protocol: ../../references/live-data.md (see "SharePoint list items").
+
+  TO USE:
+   1. Fill in webUrl + listId + listServerRelativeUrl + select below. The site (web) URL is the list
+      URL up to (not including) "/Lists/". Resolve the list GUID + INTERNAL column names once, as the
+      signed-in user:
+        GET {webUrl}/_api/web/lists/getbytitle('{ListName}')?$select=Id            -> listId
+        GET {webUrl}/_api/web/lists/getbytitle('{ListName}')/fields
+            ?$select=InternalName,Title,TypeAsString&$filter=Hidden eq false        -> columns
+      Put INTERNAL names in "select" (they can differ from the display Title — e.g. "City" -> "Ciity").
+      Keep the synthetic spItemUrl as "list:{webUrl}/{listId}".
+   2. This template is schema-agnostic: it auto-detects the first numeric column (for KPIs/sums) and
+      the first low-cardinality text column (for the category chart). Tune the column hints if you like.
+   3. Preflight: scripts/preflight.sh <file>.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title><!-- REPLACE: title -->Live SharePoint List</title>
+
+  <!-- REPLACE: webUrl, listId, listServerRelativeUrl, and select (INTERNAL column names). -->
+  <script type="application/json" class="ka-livedata-manifest">
+  [
+    {
+      "kind": "list",
+      "spItemUrl": "list:https://contoso.sharepoint.com/teams/{site}/{list-guid}",
+      "webUrl": "https://contoso.sharepoint.com/teams/{site}",
+      "listId": "{list-guid}",
+      "listServerRelativeUrl": "/teams/{site}/Lists/{list}",
+      "select": ["Title", "Category", "Amount"]
+    }
+  ]
+  </script>
+
+  <style>
+    body { font: 15px system-ui, -apple-system, sans-serif; margin: 24px; color: #242424; background: #faf9f8; }
+    h1 { font-size: 22px; margin: 0 0 12px; }
+    .bar { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
+    button { font: inherit; font-size: 13px; padding: 6px 14px; border: 0; border-radius: 4px; background: #0f6cbd; color: #fff; cursor: pointer; }
+    button:hover { background: #115ea3; }
+    .status { font-size: 12px; color: #616161; }
+    .warn { display: none; font-size: 12px; color: #8a6d00; background: #fff4ce; border: 1px solid #f2e2a6; border-radius: 4px; padding: 8px 12px; margin-bottom: 14px; }
+    .kpis { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 18px; }
+    .kpi { background: #fff; border: 1px solid #edebe9; border-top: 3px solid #0f6cbd; border-radius: 6px; padding: 12px 16px; min-width: 130px; }
+    .kpi .k { color: #616161; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; }
+    .kpi .v { font-size: 24px; font-weight: 700; margin-top: 4px; }
+    .panel { background: #fff; border: 1px solid #edebe9; border-radius: 6px; padding: 16px; margin-bottom: 18px; }
+    .panel h2 { font-size: 14px; margin: 0 0 12px; }
+    canvas { display: block; max-width: 100%; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; background: #f3f2f1; padding: 8px 10px; border-bottom: 1px solid #edebe9; white-space: nowrap; }
+    td { padding: 7px 10px; border-bottom: 1px solid #f3f2f1; }
+    tr:hover td { background: #f8f8f8; }
+    .muted { color: #909090; }
+    .msg { color: #616161; border: 1px dashed #c8c6c4; border-radius: 6px; padding: 16px; font-size: 13px; }
+    .err { color: #a4262c; background: #fdf3f4; border: 1px solid #f3d6d8; border-radius: 6px; padding: 16px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <h1><!-- REPLACE: heading -->List Dashboard</h1>
+
+  <div class="bar">
+    <button id="refresh" type="button">↻ Refresh</button>
+    <span class="status" id="status">Loading…</span>
+  </div>
+
+  <div class="warn" id="warn"></div>
+  <div class="kpis" id="kpis"></div>
+  <div class="panel" id="chart-panel"><h2 id="chart-title">By category</h2><canvas id="chart" width="1000" height="240"></canvas></div>
+  <div class="panel"><h2 id="table-title">Items</h2><div id="table"></div></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Derive the __LD_RESULTS__ key from the manifest at runtime (no drift with a hard-coded string).
+      function manifestKey() {
+        var tag = document.querySelector('script[type="application/json"].ka-livedata-manifest');
+        if (!tag) return null;
+        try {
+          var items = JSON.parse(tag.textContent || '[]');
+          for (var i = 0; i < items.length; i++) {
+            if (items[i] && typeof items[i].spItemUrl === 'string' && items[i].spItemUrl) return items[i].spItemUrl;
+          }
+        } catch (e) { /* malformed manifest */ }
+        return null;
+      }
+
+      var statusEl = document.getElementById('status');
+      var warnEl = document.getElementById('warn');
+      var kpisEl = document.getElementById('kpis');
+      var tableEl = document.getElementById('table');
+
+      document.getElementById('refresh').addEventListener('click', function () {
+        try { parent.postMessage({ type: 'ka-html-viewer-refresh' }, '*'); } catch (e) {} // host debounces 5s
+        statusEl.textContent = 'Refresh requested…';
+      });
+
+      var key = manifestKey();
+      var entry = (window.__LD_RESULTS__ || {})[key];
+
+      if (!window.__LD_RESULTS__ || !entry) {
+        statusEl.textContent = '';
+        hideChart();
+        msg(tableEl, 'msg', 'Open this file in the SharePoint / OneUp viewer (append ?web=1 to the file URL) to load live list data.');
+        return;
+      }
+      if (entry.error) return fail(entry.error + ' (' + (entry.errorCode || 'unknown') + ')');
+      if (entry.format !== 'rows') return fail("Unexpected format '" + entry.format + "' (expected 'rows' for a list).");
+      if (entry.warning) { warnEl.style.display = 'block'; warnEl.textContent = entry.warning; }
+
+      var parsed = parseRows(entry);
+      if (!parsed) return fail('Could not parse list rows.');
+      if (parsed.rows.length === 0) { statusEl.textContent = 'List is empty.'; hideChart(); msg(tableEl, 'msg', 'The list returned no rows.'); return; }
+
+      var rows = parsed.rows, headers = parsed.headers;
+      var numCol = firstNumeric(headers, rows);
+      var catCol = firstCategory(headers, rows, numCol);
+
+      renderKpis(rows, numCol, catCol);
+      renderChart(rows, catCol, numCol);
+      renderTable(rows, headers);
+      statusEl.textContent = 'Loaded ' + rows.length.toLocaleString() + ' rows · ' + headers.length + ' columns.';
+
+      // ---- rendering ----
+      function renderKpis(rows, numCol, catCol) {
+        var cards = [['Items', rows.length.toLocaleString()]];
+        if (numCol) {
+          var nums = rows.map(function (r) { return toNum(r[numCol]); }).filter(function (n) { return n != null; });
+          if (nums.length) {
+            var sum = nums.reduce(function (a, b) { return a + b; }, 0);
+            cards.push(['Total ' + numCol, fmt(sum)]);
+            cards.push(['Avg ' + numCol, (sum / nums.length).toFixed(2)]);
+          }
+        }
+        if (catCol) cards.push([catCol + ' values', String(distinct(rows, catCol))]);
+        kpisEl.replaceChildren();
+        cards.forEach(function (c) {
+          var d = document.createElement('div'); d.className = 'kpi';
+          var k = document.createElement('div'); k.className = 'k'; k.textContent = c[0];
+          var v = document.createElement('div'); v.className = 'v'; v.textContent = c[1];
+          d.appendChild(k); d.appendChild(v); kpisEl.appendChild(d);
+        });
+      }
+
+      function renderChart(rows, catCol, numCol) {
+        if (!catCol) return hideChart();
+        var agg = {}, any = false, mode = numCol ? 'Total ' + numCol : 'Count';
+        rows.forEach(function (r) {
+          var cat = (r[catCol] || '').toString().trim(); if (!cat) return;
+          any = true;
+          var add = numCol ? (toNum(r[numCol]) || 0) : 1;
+          agg[cat] = (agg[cat] || 0) + add;
+        });
+        if (!any) return hideChart();
+        document.getElementById('chart-title').textContent = mode + ' by ' + catCol;
+        var series = Object.keys(agg).map(function (k) { return { label: k, value: agg[k] }; })
+          .sort(function (a, b) { return b.value - a.value; }).slice(0, 12);
+        drawBars(document.getElementById('chart'), series);
+      }
+
+      function renderTable(rows, headers) {
+        document.getElementById('table-title').textContent = 'Items (first ' + Math.min(100, rows.length) + ' of ' + rows.length.toLocaleString() + ')';
+        var table = document.createElement('table'), thead = document.createElement('thead'), htr = document.createElement('tr');
+        headers.forEach(function (h) { var th = document.createElement('th'); th.textContent = h; htr.appendChild(th); });
+        thead.appendChild(htr); table.appendChild(thead);
+        var tbody = document.createElement('tbody');
+        rows.slice(0, 100).forEach(function (r) {
+          var tr = document.createElement('tr');
+          headers.forEach(function (h) {
+            var td = document.createElement('td'); var v = r[h];
+            if (v == null || v === '') { td.className = 'muted'; td.textContent = '—'; } else td.textContent = v; // textContent: safe for untrusted values
+            tr.appendChild(td);
+          });
+          tbody.appendChild(tr);
+        });
+        table.appendChild(tbody); tableEl.replaceChildren(table);
+      }
+
+      function drawBars(canvas, series) {
+        var ctx = canvas.getContext('2d'), W = canvas.width, H = canvas.height;
+        var pad = { t: 14, r: 12, b: 48, l: 46 }, pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+        ctx.clearRect(0, 0, W, H);
+        var max = 1; series.forEach(function (s) { if (s.value > max) max = s.value; });
+        ctx.strokeStyle = '#edebe9'; ctx.fillStyle = '#616161'; ctx.font = '11px system-ui';
+        ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+        for (var g = 0; g <= 4; g++) { var y = pad.t + ph - g / 4 * ph; ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke(); ctx.fillText(trim(g / 4 * max), pad.l - 6, y); }
+        var n = series.length, slot = pw / n, bw = Math.min(56, slot * 0.68);
+        series.forEach(function (s, i) {
+          var x = pad.l + i * slot + (slot - bw) / 2, h = s.value / max * ph, y = pad.t + ph - h;
+          ctx.fillStyle = '#0f6cbd'; ctx.fillRect(x, y, bw, h);
+          ctx.fillStyle = '#242424'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText(trim(s.value), x + bw / 2, y - 2);
+          ctx.fillStyle = '#616161'; ctx.textBaseline = 'top';
+          var lab = s.label.length > 12 ? s.label.slice(0, 11) + '…' : s.label;
+          ctx.save(); ctx.translate(x + bw / 2, pad.t + ph + 6); if (n > 6) { ctx.rotate(-Math.PI / 6); ctx.textAlign = 'right'; } ctx.fillText(lab, 0, 0); ctx.restore();
+        });
+      }
+
+      // ---- helpers ----
+      function parseRows(e) {
+        if (!e || e.content == null) return null;
+        var data; try { data = JSON.parse(e.content); } catch (err) { return null; }
+        if (!data || !Array.isArray(data.headers)) return null;
+        var hs = data.headers, raw = data.rows || [], out = [];
+        for (var i = 0; i < raw.length; i++) { var cells = raw[i], o = {}; for (var j = 0; j < hs.length; j++) o[hs[j]] = cells[j] != null ? cells[j] : ''; out.push(o); }
+        return { headers: hs, rows: out };
+      }
+      function toNum(v) { if (v == null || v === '') return null; var n = parseFloat(String(v).replace(/[^0-9.\-]/g, '')); return isNaN(n) ? null : n; }
+      function firstNumeric(headers, rows) {
+        var sample = rows.slice(0, 25);
+        for (var c = 0; c < headers.length; c++) { var h = headers[c], ok = 0, tot = 0; sample.forEach(function (r) { var v = r[h]; if (v == null || v === '') return; tot++; if (toNum(v) != null) ok++; }); if (tot >= 3 && ok / tot >= 0.8) return h; }
+        return null;
+      }
+      function firstCategory(headers, rows, numCol) {
+        var sample = rows.slice(0, 60);
+        for (var c = 0; c < headers.length; c++) {
+          var h = headers[c]; if (h === numCol || h === 'Title') continue;
+          var vals = {}; var tot = 0; sample.forEach(function (r) { var v = (r[h] || '').toString().trim(); if (!v) return; tot++; vals[v] = 1; });
+          var d = Object.keys(vals).length;
+          if (tot >= 3 && d >= 2 && d <= 20) return h;
+        }
+        // fallback: Title if present, else first header
+        return headers.indexOf('Title') >= 0 ? 'Title' : headers[0];
+      }
+      function distinct(rows, col) { var s = {}; rows.forEach(function (r) { var v = (r[col] || '').toString().trim(); if (v) s[v] = 1; }); return Object.keys(s).length; }
+      function fmt(n) { var a = Math.abs(n); if (a >= 1e9) return (n / 1e9).toFixed(2) + 'B'; if (a >= 1e6) return (n / 1e6).toFixed(2) + 'M'; if (a >= 1e4) return (n / 1e3).toFixed(1) + 'K'; return (Math.round(n * 100) / 100).toLocaleString(); }
+      function trim(n) { return (Math.round(n * 10) / 10).toString(); }
+      function hideChart() { var el = document.getElementById('chart-panel'); if (el) el.style.display = 'none'; }
+      function msg(host, cls, text) { var d = document.createElement('div'); d.className = cls; d.textContent = text; host.replaceChildren(d); }
+      function fail(text) { hideChart(); kpisEl.replaceChildren(); msg(tableEl, 'err', text); statusEl.textContent = 'Error.'; }
+    })();
+  </script>
+</body>
+</html>
