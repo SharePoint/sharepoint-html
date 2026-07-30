@@ -37,8 +37,10 @@ The wrapper iframe additionally applies `frame-src 'none'`.
    `EventSource` are blocked (`connect-src 'none'`). Use the LiveData manifest for
    SharePoint data.
 5. **No storage primitives** — `localStorage`, `sessionStorage`, `indexedDB`,
-   `document.cookie` (opaque-origin sandbox). Use `location.hash` + `history.replaceState`
-   for cross-reload state.
+   `document.cookie` (opaque-origin sandbox). Set `location.hash` directly for
+   cross-reload state — do **not** use `history.pushState`/`replaceState`, which always
+   throws `SecurityError` here (the sandboxed document's base URL is inherited from the
+   wrapper's `blob:` origin, so any `url` argument resolves to a mismatched origin).
 6. **No top-level navigation, popups, form submission, workers, or plugins.**
    `alert` / `confirm` / `prompt` are no-ops.
 7. Inline `on*=` handlers work (rewritten to nonced scripts) but are an XSS sink if they
